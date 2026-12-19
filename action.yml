@@ -1,0 +1,80 @@
+name: Porto Open Data Scraper
+description: Run the Porto Open Data Scraper Apify Actor and save dadosabertos.cm-porto.pt dataset rows, a CSV and a plain-text digest for alerts.
+author: benthepythondev
+branding:
+  icon: database
+  color: orange
+inputs:
+  apify_token:
+    description: Apify API token with permission to run Actors.
+    required: true
+  query:
+    description: Optional keyword for dadosabertos.cm-porto.pt datasets, for example mobilidade, estacionamento or residuos. Leave empty for the latest datasets.
+    required: false
+    default: ''
+  max_results:
+    description: Maximum datasets requested from the Actor (1 to 1000).
+    required: false
+    default: '10'
+  organization:
+    description: Optional publisher filter matched against organization_title or organization_name, for example municipio-do-porto or STCP.
+    required: false
+    default: ''
+  only_new:
+    description: Set to true to drop dataset IDs already recorded in state_path within dedupe_days.
+    required: false
+    default: 'true'
+  state_path:
+    description: JSON file holding seen dataset IDs and timestamps for duplicate prevention.
+    required: false
+    default: porto-datasets-seen.json
+  dedupe_days:
+    description: Number of days a seen dataset ID stays suppressed before it may alert again.
+    required: false
+    default: '30'
+  output_path:
+    description: File path for the JSON array of normalized dataset rows.
+    required: false
+    default: porto-datasets.json
+  csv_path:
+    description: File path for the flat CSV of normalized dataset rows.
+    required: false
+    default: porto-datasets.csv
+outputs:
+  count:
+    description: Number of saved dataset rows returned.
+    value: ${{ steps.run.outputs.count }}
+  digest:
+    description: Plain-text digest of the returned datasets, ready for Slack or email.
+    value: ${{ steps.run.outputs.digest }}
+  output_path:
+    description: Path of the written JSON file.
+    value: ${{ steps.run.outputs.output_path }}
+  csv_path:
+    description: Path of the written CSV file.
+    value: ${{ steps.run.outputs.csv_path }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        APIFY_TOKEN: ${{ inputs.apify_token }}
+        PORTO_QUERY: ${{ inputs.query }}
+        PORTO_MAX_RESULTS: ${{ inputs.max_results }}
+        PORTO_ORGANIZATION: ${{ inputs.organization }}
+        PORTO_ONLY_NEW: ${{ inputs.only_new }}
+        PORTO_STATE_PATH: ${{ inputs.state_path }}
+        PORTO_DEDUPE_DAYS: ${{ inputs.dedupe_days }}
+        PORTO_OUTPUT_PATH: ${{ inputs.output_path }}
+        PORTO_CSV_PATH: ${{ inputs.csv_path }}
+      run: |
+        extra=()
+        if [ "${{ inputs.only_new }}" = "true" ]; then
+          extra+=(--only-new)
+        fi
+        python3 "${{ github.action_path }}/scripts/run_porto_datasets.py" \
+          --output "${{ inputs.output_path }}" \
+          --csv-output "${{ inputs.csv_path }}" \
+          --github-output "$GITHUB_OUTPUT" \
+          "${extra[@]}"

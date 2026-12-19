@@ -1,0 +1,300 @@
+{
+  "name": "Send daily Porto open datasets digest to Slack and Sheets",
+  "nodes": [
+    {
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -700,
+        -320
+      ],
+      "parameters": {
+        "width": 540,
+        "height": 380,
+        "content": "## Daily Porto open data dataset alerts\n\nRuns the [Porto Open Data Scraper](https://apify.com/benthepythondev/porto-open-data-scraper) Actor on a schedule, keeps only unseen datasets from dadosabertos.cm-porto.pt, and sends a publisher and tag digest to Slack plus normalized Google Sheets rows.\n\n**Who it is for:** policy analysts, journalists, researchers, civic technologists and data engineers tracking new datasets from the Porto municipal open data portal.\n\n**How it works:** set your query, organization filter and limit below, attach an Apify token, run once to confirm rows, then activate the schedule. Seen dataset IDs live in n8n workflow static data for 30 days, so no database is needed.\n\n**Requirements:** an Apify API token in a Header Auth credential named `Authorization: Bearer YOUR_APIFY_TOKEN`. Replace the Slack webhook and Google Sheet placeholders before activating.\n\nCosts come from Apify pay-per-event pricing on the Actor page. Adjust `query`, `organization` and `maxResults` in **Set search settings**."
+      }
+    },
+    {
+      "name": "Configure your search",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -140,
+        -280
+      ],
+      "parameters": {
+        "width": 340,
+        "height": 220,
+        "content": "### 1. Configure your search\nEdit **Set search settings**. `query` accepts a keyword such as `mobilidade`, `estacionamento` or `residuos`, or leave it empty to watch the latest datasets across the whole portal. `organization` filters by publisher, for example `municipio-do-porto` or `STCP`. `maxResults` accepts 1 to 1000 datasets. Keep it small for a daily monitor."
+      }
+    },
+    {
+      "name": "Daily schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -440,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Set search settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -180,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1d2e3f4a001",
+              "name": "query",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c1d2e3f4a002",
+              "name": "maxResults",
+              "value": 10,
+              "type": "number"
+            },
+            {
+              "id": "c1d2e3f4a003",
+              "name": "organization",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c1d2e3f4a004",
+              "name": "slackWebhookUrl",
+              "value": "https://hooks.slack.com/services/REPLACE/WITH/YOUR/WEBHOOK",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Authorize Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        100,
+        -280
+      ],
+      "parameters": {
+        "width": 340,
+        "height": 180,
+        "content": "### 2. Authorize Apify\nCreate an **HTTP Request** credential of type **Header Auth** with header name `Authorization` and value `Bearer YOUR_APIFY_TOKEN`. Select it on **Run Porto Open Data Scraper**. Never paste a token into the JSON export."
+      }
+    },
+    {
+      "name": "Run Porto Open Data Scraper",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        80,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/benthepythondev~porto-open-data-scraper/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ query: $json.query, maxResults: $json.maxResults }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    },
+    {
+      "name": "Keep only new datasets",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        340,
+        -280
+      ],
+      "parameters": {
+        "width": 360,
+        "height": 200,
+        "content": "### 3. Keep only new datasets\nThe Code node removes the Actor `no_results` marker, drops dataset IDs seen in the last 30 days, applies the optional publisher filter, maps the Actor's flat fields (`id`, `organization_title`, `tags_name`, `resources_name`, `url`, `resources_url`) into stable columns, and builds the digest. If nothing is new it returns no items, so Slack and Sheets are skipped."
+      }
+    },
+    {
+      "name": "Filter new datasets and build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        340,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const settings = $('Set search settings').first().json;\nconst input = $input.all().map((item) => item.json);\nconst rows = input.length === 1 && Array.isArray(input[0]) ? input[0] : input;\nconst candidates = rows.filter((row) => row && row.status !== 'no_results' && (row.id || row.name || row.url));\nconst clean = (value) => value === null || value === undefined ? '' : String(value).trim();\nconst fixUrl = (value) => {\n  let url = clean(value);\n  if (url.startsWith('http://https://') || url.startsWith('http://http://')) url = url.slice(7);\n  return url;\n};\nconst organization = clean(settings.organization).toLowerCase();\nconst matchesOrganization = (row) => {\n  if (!organization) return true;\n  return [row.organization_title, row.organization_name].some((value) => clean(value).toLowerCase().includes(organization));\n};\nconst staticData = $getWorkflowStaticData('global');\nconst seen = staticData.portoOpenDataSeen && typeof staticData.portoOpenDataSeen === 'object' ? staticData.portoOpenDataSeen : {};\nconst cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;\nfor (const [id, ts] of Object.entries(seen)) {\n  if (!ts || ts < cutoff) delete seen[id];\n}\nconst fresh = [];\nfor (const row of candidates) {\n  if (!matchesOrganization(row)) continue;\n  const id = clean(row.id) || clean(row.name) || clean(row.url);\n  if (!id || seen[id]) continue;\n  seen[id] = Date.now();\n  fresh.push(row);\n}\nstaticData.portoOpenDataSeen = seen;\nif (!fresh.length) return [];\nconst normalize = (row) => {\n  const name = clean(row.name);\n  const datasetUrl = fixUrl(row.url) || (name ? `https://dadosabertos.cm-porto.pt/dataset/${name}` : '');\n  return {\n    dataset_id: clean(row.id) || name || datasetUrl,\n    name,\n    title: clean(row.title) || name || 'Untitled dataset',\n    publisher: clean(row.organization_title) || clean(row.organization_name) || 'Unknown organization',\n    publisher_slug: clean(row.organization_name),\n    tag: clean(row.tags_name),\n    resource_name: clean(row.resources_name),\n    resource_url: fixUrl(row.resources_url),\n    dataset_url: datasetUrl,\n    description: clean(row.description),\n    dataset_type: clean(row.type),\n    source: clean(row.source),\n    scraped_at: clean(row.scraped_at),\n  };\n};\nconst datasets = fresh.map(normalize);\nconst lines = datasets.map((dataset, index) => {\n  const meta = [dataset.publisher, dataset.tag ? `tag: ${dataset.tag}` : ''].filter(Boolean).join(' | ');\n  const resource = dataset.resource_name\n    ? `Resource: ${dataset.resource_name}${dataset.resource_url ? ` (${dataset.resource_url})` : ''}`\n    : (dataset.resource_url ? `Resource: ${dataset.resource_url}` : '');\n  return `${index + 1}. ${dataset.title}\\n${meta}${resource ? `\\n${resource}` : ''}\\n${dataset.dataset_url}`;\n});\nconst plural = datasets.length === 1 ? 'dataset' : 'datasets';\nconst digest = `Porto open data datasets: ${datasets.length} new ${plural}\\n\\n${lines.join('\\n\\n')}\\n\\nPowered by https://apify.com/benthepythondev/porto-open-data-scraper`;\nreturn [{ json: { count: datasets.length, subject: `Porto open data alert: ${datasets.length} new ${plural}`, digest, slackWebhookUrl: settings.slackWebhookUrl, query: settings.query || '', organization: settings.organization || '', datasets } }];"
+      }
+    },
+    {
+      "name": "Send Slack digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        -120
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.slackWebhookUrl }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": {{ JSON.stringify($json.subject + '\\n\\n' + $json.digest) }}\n}",
+        "options": {
+          "timeout": 15000
+        }
+      }
+    },
+    {
+      "name": "Split dataset rows",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "fieldToSplitOut": "datasets",
+        "options": {}
+      }
+    },
+    {
+      "name": "Append to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        940,
+        120
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Porto Open Data"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Deliver the digest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        620,
+        240
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 140,
+        "content": "### 4. Deliver the digest\nReplace the Slack webhook URL in **Set search settings** and the Google Sheet ID on **Append to Google Sheets**. Both destinations receive the same new datasets; disable either node if you only need one."
+      }
+    }
+  ],
+  "connections": {
+    "Daily schedule": {
+      "main": [
+        [
+          {
+            "node": "Set search settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search settings": {
+      "main": [
+        [
+          {
+            "node": "Run Porto Open Data Scraper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Porto Open Data Scraper": {
+      "main": [
+        [
+          {
+            "node": "Filter new datasets and build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter new datasets and build digest": {
+      "main": [
+        [
+          {
+            "node": "Send Slack digest",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split dataset rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split dataset rows": {
+      "main": [
+        [
+          {
+            "node": "Append to Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "porto-open-data-datasets-v1",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

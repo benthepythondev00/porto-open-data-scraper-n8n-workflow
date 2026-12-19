@@ -1,0 +1,34 @@
+# Porto Open Data Dataset Alerts with n8n
+
+> Importable n8n workflow and GitHub Action that run the Porto Open Data Scraper Apify Actor, keep unseen dadosabertos.cm-porto.pt datasets for 30 days, filter by publisher, and send a digest to Slack with optional Google Sheets rows.
+
+## Key facts
+
+- Workflow file: `workflows/porto-open-data-datasets.json`
+- Actor: https://apify.com/benthepythondev/porto-open-data-scraper
+- Business: apify, publisher benthepythondev
+- Purpose: track new datasets from the Porto municipal open data portal, by keyword and publisher
+- Source: dadosabertos.cm-porto.pt CKAN API (69 datasets from 5 organizations on 18 December 2026)
+- Outputs: dataset_id, name, title, publisher, publisher_slug, tag, resource_name, resource_url, dataset_url, description, dataset_type, source, scraped_at
+- Deduplication: seen dataset IDs kept in n8n workflow static data for 30 days, or in a JSON state file for the GitHub Action
+- Deliveries: Slack incoming webhook, Google Sheets append, JSON and CSV files from the GitHub Action
+- Credentials: one Apify API token in a Header Auth credential. No dadosabertos.cm-porto.pt login, proxy, database or LLM key.
+- Price: Apify pay-per-event billing on the Actor page. On 18 December 2026 the Free plan event prices were $0.00005 per run start and $0.0025 per saved dataset; the Store page listed the Actor from $2.00 per 1,000 results.
+- Data licence: Porto Open Data reuses each dataset under its own licence; on 18 December 2026 the catalogue held 61 Creative Commons CCZero datasets, 1 ODC-BY, 2 ODbL and 3 without a licence field. https://dadosabertos.cm-porto.pt/termos-e-condicoes
+
+## Files
+
+- [README.md](https://github.com/benthepythondev00/porto-open-data-scraper-n8n-workflow/blob/main/README.md): setup, inputs, outputs, cost and FAQ
+- [porto-open-data-datasets.json](https://github.com/benthepythondev00/porto-open-data-scraper-n8n-workflow/blob/main/workflows/porto-open-data-datasets.json): importable n8n workflow
+- [action.yml](https://github.com/benthepythondev00/porto-open-data-scraper-n8n-workflow/blob/main/action.yml): composite GitHub Action
+- [run_porto_datasets.py](https://github.com/benthepythondev00/porto-open-data-scraper-n8n-workflow/blob/main/scripts/run_porto_datasets.py): standard-library Python runner
+- [real-run.json](https://github.com/benthepythondev00/porto-open-data-scraper-n8n-workflow/blob/main/examples/real-run.json): five real rows from the live Actor run on 18 December 2026
+
+## Links
+
+- Porto Open Data Scraper Actor: https://apify.com/benthepythondev/porto-open-data-scraper
+- Apify Actor runs API: https://docs.apify.com/api/v2/act-runs-post
+- n8n HTTP Request node: https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.httprequest/
+- Porto Open Data terms: https://dadosabertos.cm-porto.pt/termos-e-condicoes
+- CKAN API docs: https://docs.ckan.org/en/latest/api/
+- GitHub Action metadata syntax: https://docs.github.com/en/actions/sharing-automations/creating-actions/metadata-syntax-for-github-actions
